@@ -1,35 +1,38 @@
+function b64urlDecode(data) {
+  return Buffer.from(data, "base64url").toString("utf-8");
+}
+
+function jwtClaims(token) {
+  const parts = token.split(".");
+  if (parts.length !== 3) {
+    throw new Error("Invalid JWT");
+  }
+  return JSON.parse(b64urlDecode(parts[1]));
+}
+
+function sendJson(r, code, data) {
+  r.headersOut["Content-Type"] = "application/json; charset=utf-8";
+  r.return(code, JSON.stringify(data, null, 2));
+}
+
+function health(r) {
+  r.headersOut["Content-Type"] = "text/plain; charset=utf-8";
+  r.return(200, "OK");
+}
+
 function whoami(r) {
   const auth = r.headersIn.Authorization || "";
-  const match = auth.match(/^Bearer\s+(.+)$/i);
-
-  r.headersOut["Content-Type"] = "application/json; charset=utf-8";
-  r.headersOut["Cache-Control"] = "no-store";
-
-  if (!match) {
-    r.return(401, JSON.stringify({ error: "No bearer token" }));
+  if (!auth.toLowerCase().startsWith("bearer ")) {
+    sendJson(r, 401, { error: "No bearer token" });
     return;
   }
 
+  const token = auth.split(/\s+/, 2)[1].trim();
   try {
-    const parts = match[1].split(".");
-    if (parts.length !== 3) {
-      throw new Error("Invalid JWT");
-    }
-
-    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString());
-
-    const userInfo = {
-      id: claims.sub || "",
-      name: claims.name || claims.preferred_username || "",
-      email: claims.email || "",
-      roles: claims.roles || [],
-      expirationDate: (claims.exp || 0) * 1000,
-    };
-
-    r.return(200, JSON.stringify(userInfo));
+    sendJson(r, 200, jwtClaims(token));
   } catch (e) {
-    r.return(400, JSON.stringify({ error: "Invalid JWT: " + e.message }));
+    sendJson(r, 400, { error: "Invalid JWT: " + e.message });
   }
 }
 
-export default { whoami };
+export default { whoami, health };
